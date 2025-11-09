@@ -1,0 +1,7 @@
+{
+  "name": "VoiceLink Translator",
+  "description": "A fast and simple voice translator that understands what you say and translates it in real time — even without an internet connection. Ideal for travel, studies, or everyday conversations.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
