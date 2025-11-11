@@ -1,16 +1,18 @@
-
 import React from 'react';
+import { Theme } from '../types';
 
 interface RecordButtonProps {
   isRecording: boolean;
   isLoading: boolean;
   onClick: () => void;
+  disabled?: boolean;
+  theme: Theme;
 }
 
-const RecordButton: React.FC<RecordButtonProps> = ({ isRecording, isLoading, onClick }) => {
+const RecordButton: React.FC<RecordButtonProps> = ({ isRecording, isLoading, onClick, disabled, theme }) => {
   const Icon = isRecording ? (
     <svg className="w-8 h-8" fill="currentColor" viewBox="0 0 20 20">
-      <path d="M5 5h10v10H5z" />
+      <rect x="5" y="5" width="10" height="10" rx="1" />
     </svg>
   ) : (
     <svg className="w-8 h-8" fill="currentColor" viewBox="0 0 20 20">
@@ -19,11 +21,16 @@ const RecordButton: React.FC<RecordButtonProps> = ({ isRecording, isLoading, onC
     </svg>
   );
 
-  const buttonClass = `relative flex items-center justify-center w-24 h-24 rounded-full text-white transition-all duration-300 ease-in-out focus:outline-none focus:ring-4 focus:ring-opacity-50 disabled:opacity-50 disabled:cursor-not-allowed
-    ${isRecording ? 'bg-red-600 hover:bg-red-700 focus:ring-red-400' : 'bg-indigo-600 hover:bg-indigo-700 focus:ring-indigo-400'}`;
+  const baseClasses = 'relative flex items-center justify-center w-24 h-24 rounded-full text-white transition-all duration-300 ease-in-out focus:outline-none focus:ring-4 focus:ring-opacity-50 disabled:opacity-50 disabled:cursor-not-allowed';
+  
+  const colorClasses = isRecording 
+    ? 'bg-red-600 hover:bg-red-700 focus:ring-red-400' 
+    : theme === 'light'
+      ? 'bg-indigo-500 hover:bg-indigo-600 focus:ring-indigo-300'
+      : 'bg-indigo-600 hover:bg-indigo-700 focus:ring-indigo-400';
 
   return (
-    <button onClick={onClick} className={buttonClass} disabled={isLoading}>
+    <button onClick={onClick} className={`${baseClasses} ${colorClasses}`} disabled={isLoading || disabled} title="Start/Stop recording (Spacebar)">
       {isLoading && (
          <div className="absolute inset-0 flex items-center justify-center">
             <svg className="animate-spin h-10 w-10 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">

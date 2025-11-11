@@ -1,3 +1,6 @@
+export type Theme = 'light' | 'dark';
+export type FontSize = 'small' | 'medium' | 'large';
+export type ToastType = 'success' | 'error' | 'warning' | 'info';
 
 export interface Language {
   code: string;
@@ -12,4 +15,14 @@ export interface TranslationHistoryItem {
   translatedText: string;
   targetLang: string;
   targetLangName: string;
+  timestamp: number;
+  favorite?: boolean;
+}
+
+export interface AppSettings {
+  theme: Theme;
+  autoPlayTranslation: boolean;
+  speechRate: number;
+  conversationMode: boolean;
+  fontSize: FontSize;
 }

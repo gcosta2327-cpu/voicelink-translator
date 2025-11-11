@@ -1,8 +1,6 @@
-
 import { Language } from './types';
 
 export const LANGUAGES: Language[] = [
-  { code: 'auto', name: 'Auto-detect' },
   { code: 'en', name: 'English' },
   { code: 'es', name: 'Spanish' },
   { code: 'fr', name: 'French' },

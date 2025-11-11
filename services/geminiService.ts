@@ -1,7 +1,6 @@
+import { GoogleGenAI, LiveServerMessage, Modality, Blob } from '@google/genai';
 
-import { GoogleGenAI, LiveServerMessage, Modality, Blob, FunctionDeclaration, Type } from '@google/genai';
-
-// Manual base64 encode/decode functions as required by Gemini docs
+// Manual base64 encode/decode functions
 function encode(bytes: Uint8Array): string {
   let binary = '';
   const len = bytes.byteLength;
@@ -11,7 +10,7 @@ function encode(bytes: Uint8Array): string {
   return window.btoa(binary);
 }
 
-function decode(base64: string): Uint8Array {
+export function decode(base64: string): Uint8Array {
   const binaryString = window.atob(base64);
   const len = binaryString.length;
   const bytes = new Uint8Array(len);
@@ -21,7 +20,7 @@ function decode(base64: string): Uint8Array {
   return bytes;
 }
 
-async function decodeAudioData(
+export async function decodeAudioData(
   data: Uint8Array,
   ctx: AudioContext,
   sampleRate: number,
@@ -40,6 +39,7 @@ async function decodeAudioData(
   return buffer;
 }
 
+
 function createBlob(data: Float32Array): Blob {
     const l = data.length;
     const int16 = new Int16Array(l);
@@ -52,27 +52,6 @@ function createBlob(data: Float32Array): Blob {
     };
 }
 
-const setDetectedLanguageFunctionDeclaration: FunctionDeclaration = {
-    name: 'setDetectedLanguage',
-    description: 'Sets the detected source language of the user.',
-    parameters: {
-        type: Type.OBJECT,
-        properties: {
-            languageName: {
-                type: Type.STRING,
-                description: 'The name of the detected language (e.g., "French").',
-            },
-            languageCode: {
-                type: Type.STRING,
-                description: 'The BCP-47 code for the detected language (e.g., "fr-FR").',
-            },
-        },
-        required: ['languageName', 'languageCode'],
-    },
-};
-
-
-// Fix: The LiveSession type is not exported from the @google/genai library. Using 'any' to avoid a compile-time error while maintaining functionality.
 let sessionPromise: Promise<any> | null = null;
 let mediaStream: MediaStream | null = null;
 let inputAudioContext: AudioContext | null = null;
@@ -84,16 +63,20 @@ let sources = new Set<AudioBufferSourceNode>();
 let nextStartTime = 0;
 let currentInputTranscription = '';
 let currentOutputTranscription = '';
-let detectedSourceLangName: string | null = null;
-let detectedSourceLangCode: string | null = null;
+
+// For audio visualizer
+let analyserNode: AnalyserNode | null = null;
+let audioDataArray: Uint8Array | null = null;
+let audioLevelInterval: number | null = null;
+
 
 export interface SessionConfig {
     sourceLangName: string;
     targetLangName: string;
     onInputTranscriptionUpdate: (text: string) => void;
     onOutputTranscriptionUpdate: (text: string) => void;
-    onLanguageDetect: (langName: string, langCode: string) => void;
-    onTurnComplete: (input: string, output: string, detectedLangCode?: string, detectedLangName?: string) => void;
+    onAudioLevel: (level: number) => void;
+    onTurnComplete: (input: string, output: string) => void;
     onError: (error: string) => void;
     onClose: () => void;
 }
@@ -118,19 +101,15 @@ export const geminiService = {
             nextStartTime = 0;
             currentInputTranscription = '';
             currentOutputTranscription = '';
-            detectedSourceLangCode = null;
-            detectedSourceLangName = null;
 
-            let systemInstruction: string;
-            let tools: any[] | undefined = undefined;
-
-            if (config.sourceLangName === 'Auto-detect') {
-                systemInstruction = `You are an expert, real-time translator. First, detect the language the user is speaking. As soon as you detect it, call the 'setDetectedLanguage' function with the name and BCP-47 code of the detected language. After that, provide a direct, immediate translation of what they say into ${config.targetLangName}. Do not add any extra commentary, greetings, or explanations. Only output the translated speech.`;
-                tools = [{ functionDeclarations: [setDetectedLanguageFunctionDeclaration] }];
-            } else {
-                systemInstruction = `You are an expert, real-time translator. The user will speak in ${config.sourceLangName}. Your task is to listen to the user and provide a direct, immediate translation in ${config.targetLangName}. Do not add any extra commentary, greetings, or explanations. Only output the translated speech.`;
-            }
-
+            // Setup for audio visualizer
+            analyserNode = inputAudioContext.createAnalyser();
+            analyserNode.fftSize = 256;
+            const bufferLength = analyserNode.frequencyBinCount;
+            audioDataArray = new Uint8Array(bufferLength);
+            
+            const systemInstruction = `You are an expert, real-time translator. The user will speak in ${config.sourceLangName}. Your task is to listen to the user and provide a direct, immediate translation in ${config.targetLangName}. Do not add any extra commentary, greetings, or explanations. Only output the translated speech.`;
+            
             sessionPromise = ai.live.connect({
                 model: 'gemini-2.5-flash-native-audio-preview-09-2025',
                 callbacks: {
@@ -146,24 +125,24 @@ export const geminiService = {
                             });
                         };
                         
-                        mediaStreamSource.connect(scriptProcessor);
+                        mediaStreamSource.connect(analyserNode);
+                        analyserNode.connect(scriptProcessor);
                         scriptProcessor.connect(inputAudioContext!.destination);
+
+                        audioLevelInterval = window.setInterval(() => {
+                          if (analyserNode && audioDataArray) {
+                            analyserNode.getByteTimeDomainData(audioDataArray);
+                            let sum = 0;
+                            for (let i = 0; i < audioDataArray.length; i++) {
+                                const normalizedSample = (audioDataArray[i] / 128.0) - 1;
+                                sum += normalizedSample * normalizedSample;
+                            }
+                            const rms = Math.sqrt(sum / audioDataArray.length);
+                            config.onAudioLevel(rms * 150); // Scale for better visualization
+                          }
+                        }, 100);
                     },
                     onmessage: async (message: LiveServerMessage) => {
-                        if (message.toolCall) {
-                            for (const fc of message.toolCall.functionCalls) {
-                                if (fc.name === 'setDetectedLanguage') {
-                                    detectedSourceLangName = fc.args.languageName;
-                                    detectedSourceLangCode = fc.args.languageCode;
-                                    config.onLanguageDetect(detectedSourceLangName, detectedSourceLangCode);
-                                    sessionPromise?.then((session) => {
-                                        session.sendToolResponse({
-                                            functionResponses: { id : fc.id, name: fc.name, response: { result: "ok" } }
-                                        });
-                                    });
-                                }
-                            }
-                        }
                         if (message.serverContent?.inputTranscription) {
                             currentInputTranscription += message.serverContent.inputTranscription.text;
                             config.onInputTranscriptionUpdate(currentInputTranscription);
@@ -173,16 +152,14 @@ export const geminiService = {
                             config.onOutputTranscriptionUpdate(currentOutputTranscription);
                         }
                         if (message.serverContent?.turnComplete) {
-                            config.onTurnComplete(currentInputTranscription, currentOutputTranscription, detectedSourceLangCode ?? undefined, detectedSourceLangName ?? undefined);
+                            config.onTurnComplete(currentInputTranscription, currentOutputTranscription);
                             currentInputTranscription = '';
                             currentOutputTranscription = '';
-                            detectedSourceLangCode = null;
-                            detectedSourceLangName = null;
                         }
                         const base64Audio = message.serverContent?.modelTurn?.parts[0]?.inlineData?.data;
                         if (base64Audio) {
-                            nextStartTime = Math.max(nextStartTime, outputAudioContext!.currentTime);
                             const audioBuffer = await decodeAudioData(decode(base64Audio), outputAudioContext!, 24000, 1);
+                            nextStartTime = Math.max(nextStartTime, outputAudioContext!.currentTime);
                             const source = outputAudioContext!.createBufferSource();
                             source.buffer = audioBuffer;
                             source.connect(outputNode!);
@@ -215,7 +192,6 @@ export const geminiService = {
                     inputAudioTranscription: {},
                     outputAudioTranscription: {},
                     systemInstruction,
-                    tools,
                 },
             });
 
@@ -227,9 +203,17 @@ export const geminiService = {
         }
     },
     stopSession: async () => {
+        if (audioLevelInterval) {
+            clearInterval(audioLevelInterval);
+            audioLevelInterval = null;
+        }
         if (scriptProcessor) {
             scriptProcessor.disconnect();
             scriptProcessor = null;
+        }
+        if (analyserNode) {
+            analyserNode.disconnect();
+            analyserNode = null;
         }
         if (mediaStreamSource) {
             mediaStreamSource.disconnect();
@@ -254,48 +238,20 @@ export const geminiService = {
             sessionPromise = null;
         }
     },
-    translateText: async (text: string, sourceLangName: string, targetLangName: string): Promise<{ translation: string, detectedLanguageName: string | null, detectedLanguageCode: string | null }> => {
+    translateText: async (text: string, sourceLangName: string, targetLangName: string): Promise<string> => {
         try {
             const ai = new GoogleGenAI({ apiKey: process.env.API_KEY as string });
-
-            if (sourceLangName === 'Auto-detect') {
-                const response = await ai.models.generateContent({
-                    model: 'gemini-2.5-flash',
-                    contents: `Detect the language of the following text and translate it to ${targetLangName}. Text: "${text}"`,
-                    config: {
-                        responseMimeType: "application/json",
-                        responseSchema: {
-                            type: Type.OBJECT,
-                            properties: {
-                                detectedLanguageName: { type: Type.STRING, description: 'The name of the detected language (e.g., "French").' },
-                                detectedLanguageCode: { type: Type.STRING, description: 'The BCP-47 code for the detected language (e.g., "fr-FR").' },
-                                translation: { type: Type.STRING, description: 'The translated text.' }
-                            },
-                            required: ['detectedLanguageName', 'detectedLanguageCode', 'translation']
-                        },
-                        systemInstruction: 'You are a language detector and translator. Respond with a JSON object containing the detected language name, its BCP-47 code, and the translation.'
-                    }
-                });
-                // Fix: Cast the parsed JSON to a specific type to avoid 'unknown' type errors.
-                const result = JSON.parse(response.text) as { translation: string; detectedLanguageName: string; detectedLanguageCode: string; };
-                return {
-                    translation: result.translation,
-                    detectedLanguageName: result.detectedLanguageName,
-                    detectedLanguageCode: result.detectedLanguageCode
-                };
-            } else {
-                 const response = await ai.models.generateContent({
-                    model: 'gemini-2.5-flash',
-                    contents: `Translate the following text from ${sourceLangName} to ${targetLangName}: "${text}"`,
-                    config: {
-                        systemInstruction: 'You are a direct translator. Only provide the translation for the given text, without any extra commentary, greetings, or explanations.'
-                    }
-                });
-                return { translation: response.text, detectedLanguageName: null, detectedLanguageCode: null };
-            }
+            const response = await ai.models.generateContent({
+                model: 'gemini-2.5-flash',
+                contents: `Translate the following text from ${sourceLangName} to ${targetLangName}: "${text}"`,
+                config: {
+                    systemInstruction: 'You are a direct translator. Only provide the translation for the given text, without any extra commentary, greetings, or explanations.'
+                }
+            });
+            return response.text;
         } catch (error) {
             console.error("Text translation failed:", error);
             throw new Error("Failed to translate the text.");
         }
-    }
+    },
 };

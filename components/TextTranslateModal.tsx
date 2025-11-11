@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Theme } from '../types';
 
 interface TextTranslateModalProps {
   isOpen: boolean;
@@ -6,13 +7,13 @@ interface TextTranslateModalProps {
   onTranslate: (text: string) => void;
   isLoading: boolean;
   sourceLangName: string;
+  theme: Theme;
 }
 
-const TextTranslateModal: React.FC<TextTranslateModalProps> = ({ isOpen, onClose, onTranslate, isLoading, sourceLangName }) => {
+const TextTranslateModal: React.FC<TextTranslateModalProps> = ({ isOpen, onClose, onTranslate, isLoading, sourceLangName, theme }) => {
   const [text, setText] = useState('');
 
   useEffect(() => {
-    // Clear text when modal is closed
     if (!isOpen) {
       setText('');
     }
@@ -28,34 +29,44 @@ const TextTranslateModal: React.FC<TextTranslateModalProps> = ({ isOpen, onClose
     }
   };
 
+  const themeClasses = {
+    bg: theme === 'light' ? 'bg-white' : 'bg-gray-800',
+    text: theme === 'light' ? 'text-gray-900' : 'text-white',
+    secondaryText: theme === 'light' ? 'text-gray-500' : 'text-gray-400',
+    textareaBg: theme === 'light' ? 'bg-gray-100' : 'bg-gray-700',
+    textareaBorder: theme === 'light' ? 'border-gray-300' : 'border-gray-600',
+    closeButton: theme === 'light' ? 'text-gray-400 hover:text-gray-800' : 'text-gray-400 hover:text-white',
+  };
+
   return (
     <div 
       className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 p-4"
       onClick={onClose}
     >
       <div 
-        className="bg-gray-800 rounded-xl shadow-2xl p-6 w-full max-w-lg relative animate-fade-in"
-        onClick={(e) => e.stopPropagation()} // Prevent closing when clicking inside
+        className={`${themeClasses.bg} rounded-xl shadow-2xl p-6 w-full max-w-lg relative animate-fade-in`}
+        onClick={(e) => e.stopPropagation()}
       >
         <button 
           onClick={onClose}
-          className="absolute top-3 right-3 text-gray-400 hover:text-white transition"
+          className={`absolute top-3 right-3 ${themeClasses.closeButton} transition`}
           aria-label="Close"
         >
           <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
-        <h2 className="text-xl font-bold text-white mb-4">Translate Text</h2>
-        <p className="text-sm text-gray-400 mb-4">
+        <h2 className={`text-xl font-bold ${themeClasses.text} mb-4`}>Translate Text</h2>
+        <p className={`text-sm ${themeClasses.secondaryText} mb-4`}>
           Enter text to translate from <span className="font-semibold text-indigo-400">{sourceLangName}</span>.
         </p>
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder="Type or paste text here..."
-          className="w-full h-32 p-3 bg-gray-700 text-white rounded-md border border-gray-600 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 resize-none"
+          className={`w-full h-32 p-3 ${themeClasses.textareaBg} ${themeClasses.text} rounded-md border ${themeClasses.textareaBorder} focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 resize-none transition-colors duration-300`}
           disabled={isLoading}
+          autoFocus
         />
         <div className="mt-6 flex justify-end">
           <button
