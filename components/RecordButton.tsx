@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Theme } from '../types';
 
 interface RecordButtonProps {
@@ -10,6 +10,56 @@ interface RecordButtonProps {
 }
 
 const RecordButton: React.FC<RecordButtonProps> = ({ isRecording, isLoading, onClick, disabled, theme }) => {
+  const audioContextRef = useRef<AudioContext | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioContextClass) {
+      return;
+    }
+
+    const context = new AudioContextClass();
+    audioContextRef.current = context;
+
+    return () => {
+      context.close().catch(() => undefined);
+      audioContextRef.current = null;
+    };
+  }, []);
+
+  const playClickSound = () => {
+    const ctx = audioContextRef.current;
+    if (!ctx) return;
+
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+
+    const oscillator = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    oscillator.type = 'sine';
+    oscillator.frequency.value = 880;
+
+    gain.gain.setValueAtTime(0.001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.2, ctx.currentTime + 0.001);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
+
+    oscillator.connect(gain);
+    gain.connect(ctx.destination);
+
+    oscillator.start();
+    oscillator.stop(ctx.currentTime + 0.1);
+  };
+
+  const handleClick = () => {
+    playClickSound();
+    onClick();
+  };
   const Icon = isRecording ? (
     <svg className="w-8 h-8" fill="currentColor" viewBox="0 0 20 20">
       <rect x="5" y="5" width="10" height="10" rx="1" />
@@ -30,7 +80,7 @@ const RecordButton: React.FC<RecordButtonProps> = ({ isRecording, isLoading, onC
       : 'bg-indigo-600 hover:bg-indigo-700 focus:ring-indigo-400';
 
   return (
-    <button onClick={onClick} className={`${baseClasses} ${colorClasses}`} disabled={isLoading || disabled} title="Start/Stop recording (Spacebar)">
+    <button onClick={handleClick} className={`${baseClasses} ${colorClasses}`} disabled={isLoading || disabled} title="Start/Stop recording (Spacebar)">
       {isLoading && (
          <div className="absolute inset-0 flex items-center justify-center">
             <svg className="animate-spin h-10 w-10 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">

@@ -9,6 +9,8 @@ import StatsModal from './components/StatsModal';
 import Toast from './components/Toast';
 import AudioVisualizer from './components/AudioVisualizer';
 import { geminiService } from './services/geminiService';
+import { translationCache } from './services/cacheService';
+import { offlineTranslator } from './services/offlineTranslator';
 import { LANGUAGES } from './constants';
 import { TranslationHistoryItem, ToastType, AppSettings } from './types';
 import { useTranslationHistory } from './hooks/useTranslationHistory';
@@ -21,6 +23,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   speechRate: 1.0,
   conversationMode: false,
   fontSize: 'medium',
+  offlineMode: false,
 };
 
 const App: React.FC = () => {
@@ -39,9 +42,11 @@ const App: React.FC = () => {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [recordingTime, setRecordingTime] = useState<number>(0);
   const [audioLevel, setAudioLevel] = useState<number>(0);
-  
+
   const recordingIntervalRef = useRef<number | null>(null);
   const retryCountRef = useRef<number>(0);
+  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const speechSynthesisRef = useRef<SpeechSynthesisUtterance | null>(null);
 
   const { history, addToHistory, deleteFromHistory, clearHistory } = useTranslationHistory(MAX_HISTORY);
 
@@ -72,6 +77,11 @@ const App: React.FC = () => {
       if (recordingIntervalRef.current) {
         clearInterval(recordingIntervalRef.current);
       }
+      if (audioPlayerRef.current) {
+        audioPlayerRef.current.pause();
+        audioPlayerRef.current.src = '';
+      }
+      speechSynthesisRef.current = null;
       geminiService.stopSession();
     };
   }, []);
@@ -112,6 +122,16 @@ const App: React.FC = () => {
 
   const handleRecordClick = useCallback(async () => {
     setError(null);
+
+    if (!navigator.onLine) {
+      showToast('Voice translation needs an internet connection. Try text translate while offline.', 'warning');
+      return;
+    }
+
+    if (settings.offlineMode) {
+      showToast('Disable offline mode to re-enable live voice translation.', 'warning');
+      return;
+    }
 
     if (isRecording) {
       await geminiService.stopSession();
@@ -190,45 +210,6 @@ const App: React.FC = () => {
     }
   }, [isRecording, sourceLangName, targetLangName, sourceLang, targetLang, settings, addToHistory, handleSwapLanguages, showToast, startRecordingTimer, stopRecordingTimer]);
 
-  const handleTextTranslate = useCallback(async (textToTranslate: string) => {
-    if (!textToTranslate.trim()) return;
-
-    setError(null);
-    setIsTextTranslating(true);
-    setSourceText(textToTranslate);
-    setTranslatedText('');
-
-    try {
-      const result = await geminiService.translateText(textToTranslate, sourceLangName, targetLangName);
-      setTranslatedText(result);
-
-      const newHistoryItem: TranslationHistoryItem = {
-        id: new Date().toISOString(),
-        sourceText: textToTranslate,
-        sourceLang,
-        sourceLangName,
-        translatedText: result,
-        targetLang,
-        targetLangName,
-        timestamp: Date.now(),
-      };
-      addToHistory(newHistoryItem);
-      setIsTextModalOpen(false);
-      
-      if (settings.autoPlayTranslation) {
-        handlePlayAudio(result, targetLang);
-      }
-      
-      showToast('Translation completed!', 'success');
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'An unknown error occurred.';
-      setError(errorMsg);
-      showToast(`Error: ${errorMsg}`, 'error');
-    } finally {
-      setIsTextTranslating(false);
-    }
-  }, [sourceLang, sourceLangName, targetLang, targetLangName, addToHistory, settings.autoPlayTranslation, showToast]);
-
   const handleDeleteHistoryItem = useCallback((id: string) => {
       deleteFromHistory(id);
       showToast('Translation deleted', 'info');
@@ -260,12 +241,181 @@ const App: React.FC = () => {
       showToast('Speech synthesis not supported', 'error');
       return;
     }
-    window.speechSynthesis.cancel();
+    if (audioPlayerRef.current) {
+      audioPlayerRef.current.pause();
+      audioPlayerRef.current.currentTime = 0;
+    }
+    if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+    }
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = lang;
     utterance.rate = settings.speechRate;
+    speechSynthesisRef.current = utterance;
     window.speechSynthesis.speak(utterance);
   }, [settings.speechRate, showToast]);
+
+  useEffect(() => {
+    if (!settings.offlineMode) {
+      return;
+    }
+
+    let isMounted = true;
+
+    offlineTranslator
+      .init()
+      .catch((err) => {
+        console.error('Failed to prepare offline translator:', err);
+        if (isMounted) {
+          showToast('Offline translator could not be initialized.', 'error');
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [settings.offlineMode, showToast]);
+
+  const handleTextTranslate = useCallback(async (textToTranslate: string) => {
+    if (!textToTranslate.trim()) return;
+
+    setError(null);
+    setIsTextTranslating(true);
+    setSourceText(textToTranslate);
+    setTranslatedText('');
+
+    let cachedTranslation: string | null = null;
+    try {
+      const cached = await translationCache.get(textToTranslate, sourceLang, targetLang);
+      cachedTranslation = cached?.translation ?? null;
+    } catch (cacheError) {
+      console.error('Failed to read from cache:', cacheError);
+    }
+
+    if (cachedTranslation) {
+      setTranslatedText(cachedTranslation);
+
+      const cachedHistoryItem: TranslationHistoryItem = {
+        id: new Date().toISOString(),
+        sourceText: textToTranslate,
+        sourceLang,
+        sourceLangName,
+        translatedText: cachedTranslation,
+        targetLang,
+        targetLangName,
+        timestamp: Date.now(),
+      };
+      addToHistory(cachedHistoryItem);
+      setIsTextModalOpen(false);
+
+      if (settings.autoPlayTranslation) {
+        handlePlayAudio(cachedTranslation, targetLang);
+      }
+
+      showToast('Served from cache', 'info');
+      setIsTextTranslating(false);
+      return;
+    }
+
+    const shouldUseOffline = settings.offlineMode || !navigator.onLine;
+
+    if (shouldUseOffline) {
+      try {
+        const offlineResult = await offlineTranslator.translate(textToTranslate, sourceLang, targetLang);
+        if (offlineResult) {
+          setTranslatedText(offlineResult);
+
+          const offlineHistoryItem: TranslationHistoryItem = {
+            id: new Date().toISOString(),
+            sourceText: textToTranslate,
+            sourceLang,
+            sourceLangName,
+            translatedText: offlineResult,
+            targetLang,
+            targetLangName,
+            timestamp: Date.now(),
+          };
+          addToHistory(offlineHistoryItem);
+
+          try {
+            await translationCache.set(textToTranslate, sourceLang, targetLang, { translation: offlineResult });
+          } catch (cacheError) {
+            console.error('Failed to update cache:', cacheError);
+          }
+
+          setIsTextModalOpen(false);
+
+          if (settings.autoPlayTranslation) {
+            handlePlayAudio(offlineResult, targetLang);
+          }
+
+          showToast(settings.offlineMode ? 'Offline translation ready!' : 'Used offline fallback translation', settings.offlineMode ? 'success' : 'warning');
+          setIsTextTranslating(false);
+          return;
+        }
+      } catch (offlineError) {
+        console.error('Offline translation failed:', offlineError);
+        if (!navigator.onLine) {
+          showToast('Offline translation is unavailable for this text.', 'warning');
+          setIsTextTranslating(false);
+          return;
+        }
+      }
+
+      if (!navigator.onLine) {
+        showToast('Offline translation is unavailable for this text.', 'warning');
+        setIsTextTranslating(false);
+        return;
+      }
+
+      showToast('Offline translator has limited coverage—falling back to online service.', 'info');
+    }
+
+    try {
+      const result = await geminiService.translateText(textToTranslate, sourceLangName, targetLangName);
+      setTranslatedText(result);
+
+      const newHistoryItem: TranslationHistoryItem = {
+        id: new Date().toISOString(),
+        sourceText: textToTranslate,
+        sourceLang,
+        sourceLangName,
+        translatedText: result,
+        targetLang,
+        targetLangName,
+        timestamp: Date.now(),
+      };
+      addToHistory(newHistoryItem);
+      try {
+        await translationCache.set(textToTranslate, sourceLang, targetLang, { translation: result });
+      } catch (cacheError) {
+        console.error('Failed to update cache:', cacheError);
+      }
+      setIsTextModalOpen(false);
+
+      if (settings.autoPlayTranslation) {
+        handlePlayAudio(result, targetLang);
+      }
+
+      showToast('Translation completed!', 'success');
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'An unknown error occurred.';
+      setError(errorMsg);
+      showToast(`Error: ${errorMsg}`, 'error');
+    } finally {
+      setIsTextTranslating(false);
+    }
+  }, [
+    sourceLang,
+    sourceLangName,
+    targetLang,
+    targetLangName,
+    addToHistory,
+    settings.autoPlayTranslation,
+    settings.offlineMode,
+    showToast,
+    handlePlayAudio,
+  ]);
 
   const handleExportHistory = useCallback(() => {
     if (history.length === 0) {
@@ -321,6 +471,7 @@ const App: React.FC = () => {
   return (
     <>
       <div className={`min-h-screen ${settings.theme === 'light' ? 'bg-gray-100' : 'bg-gray-900'} flex flex-col items-center justify-between p-4 sm:p-6 lg:p-8 transition-colors duration-300`}>
+        <audio ref={audioPlayerRef} className="hidden" />
         <header className={`text-center w-full max-w-2xl mx-auto ${fontSizeClass}`}>
           <div className="flex items-center justify-between mb-4">
             <button

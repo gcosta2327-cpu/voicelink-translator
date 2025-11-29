@@ -25,4 +25,5 @@ export interface AppSettings {
   speechRate: number;
   conversationMode: boolean;
   fontSize: FontSize;
+  offlineMode: boolean;
 }
