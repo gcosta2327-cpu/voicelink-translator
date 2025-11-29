@@ -60,20 +60,48 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, settings
 
           {/* Toggles */}
           <div className="space-y-4">
+            <div className="space-y-2">
+              <h3 className={`text-sm font-semibold uppercase tracking-wide ${themeClasses.secondaryText}`}>Modes</h3>
+              <div className="flex items-start justify-between gap-4 rounded-lg border border-gray-700/50 p-3">
+                <div className="max-w-xs">
+                  <span className={`${themeClasses.text} font-semibold`}>Offline Mode</span>
+                  <p className={`text-sm mt-1 leading-snug ${themeClasses.secondaryText}`}>
+                    Use the built-in phrasebook when connectivity is limited. Works best for English ↔ Spanish/Portuguese.
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer mt-1" aria-label="Toggle offline mode">
+                  <input
+                    type="checkbox"
+                    checked={settings.offlineMode}
+                    onChange={(e) => handleSettingChange('offlineMode', e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-gray-600 rounded-full peer peer-checked:bg-indigo-600 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all"></div>
+                </label>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className={`text-sm font-semibold uppercase tracking-wide ${themeClasses.secondaryText}`}>Playback</h3>
               <div className="flex items-center justify-between">
                 <span className={`${themeClasses.text}`}>Auto-play Translation</span>
-                <label className="relative inline-flex items-center cursor-pointer">
-                    <input type="checkbox" checked={settings.autoPlayTranslation} onChange={(e) => handleSettingChange('autoPlayTranslation', e.target.checked)} className="sr-only peer" />
-                    <div className="w-11 h-6 bg-gray-600 rounded-full peer peer-checked:bg-indigo-600 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all"></div>
+                <label className="relative inline-flex items-center cursor-pointer" aria-label="Toggle auto-play translation">
+                  <input type="checkbox" checked={settings.autoPlayTranslation} onChange={(e) => handleSettingChange('autoPlayTranslation', e.target.checked)} className="sr-only peer" />
+                  <div className="w-11 h-6 bg-gray-600 rounded-full peer peer-checked:bg-indigo-600 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all"></div>
                 </label>
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <h3 className={`text-sm font-semibold uppercase tracking-wide ${themeClasses.secondaryText}`}>Conversation</h3>
               <div className="flex items-center justify-between">
                 <span className={`${themeClasses.text}`}>Conversation Mode</span>
-                <label className="relative inline-flex items-center cursor-pointer">
-                    <input type="checkbox" checked={settings.conversationMode} onChange={(e) => handleSettingChange('conversationMode', e.target.checked)} className="sr-only peer" />
-                    <div className="w-11 h-6 bg-gray-600 rounded-full peer peer-checked:bg-indigo-600 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all"></div>
+                <label className="relative inline-flex items-center cursor-pointer" aria-label="Toggle conversation mode">
+                  <input type="checkbox" checked={settings.conversationMode} onChange={(e) => handleSettingChange('conversationMode', e.target.checked)} className="sr-only peer" />
+                  <div className="w-11 h-6 bg-gray-600 rounded-full peer peer-checked:bg-indigo-600 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all"></div>
                 </label>
               </div>
+            </div>
           </div>
 
         </div>
